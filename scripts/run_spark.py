@@ -65,11 +65,9 @@ def get_backend(args):
         from qiskit_aer import AerSimulator
         return AerSimulator(seed_simulator=args.seed)
     from iqm.qiskit_iqm import IQMProvider
-    auth = {}
-    if args.tokens_file:
-        auth["tokens_file"] = args.tokens_file
-    elif os.environ.get("IQM_TOKEN"):
-        auth["token"] = os.environ["IQM_TOKEN"]
+    # IQM_TOKEN in the environment is read by iqm-client itself; passing it again as token=
+    # makes iqm-client refuse the mixed authentication sources.
+    auth = {"tokens_file": args.tokens_file} if args.tokens_file else {}
     url = args.url or os.environ.get("IQM_SERVER_URL")
     if not url:
         sys.exit("Give the IQM server URL with --url or IQM_SERVER_URL")

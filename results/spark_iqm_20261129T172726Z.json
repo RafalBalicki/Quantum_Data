@@ -1,0 +1,292 @@
+{
+ "qsel_version": "0.1.0",
+ "backend": "iqm",
+ "backend_name": "ODRA5 IQM Spark",
+ "started_utc": "20261129T172726Z",
+ "spec": {
+  "name": "star5",
+  "n_qubits": 5,
+  "n_layers": 2,
+  "n_params": 20,
+  "entangler": "cz",
+  "obs": "mean_z",
+  "output_scale": 6.0,
+  "obs_qubit": 2,
+  "two_qubit_gates": 8,
+  "layer_edges": [
+   [
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     2,
+     4
+    ]
+   ],
+   [
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     2,
+     4
+    ]
+   ]
+  ]
+ },
+ "transpile": {
+  "ops": {
+   "r": 45,
+   "cz": 8,
+   "measure": 5
+  },
+  "depth": 18,
+  "layout": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "measured_physical_qubits": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "backend": "ODRA5 IQM Spark"
+ },
+ "settings": {
+  "backend": "iqm",
+  "url": null,
+  "quantum_computer": null,
+  "theta": "results/theta_spark5_ts.npz",
+  "points": [
+   "step0",
+   "step150"
+  ],
+  "layout": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "R": 30,
+  "B": 8,
+  "S0": 500,
+  "c": 0.2,
+  "alpha": 0.2,
+  "cal_shots": 4000,
+  "max_circuits_per_job": 200,
+  "assumed_ms_per_shot": 1.0,
+  "assumed_s_per_job": 5.0,
+  "no_timing": false,
+  "dry_run": false,
+  "yes": true,
+  "seed": 0,
+  "out": "results",
+  "N": 64
+ },
+ "points": [
+  {
+   "point": "step0",
+   "variance": {
+    "uniform": {
+     "trace_var": 35.46528618708794,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 1.0,
+     "R": 30
+    },
+    "is_residual": {
+     "trace_var": 25.57174991552021,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.62968196864365,
+     "R": 30,
+     "ratio": 1.3868932045813207,
+     "ratio_lo": 0.9472239231105263,
+     "ratio_hi": 2.038252808530744
+    },
+    "is_residual+neyman": {
+     "trace_var": 28.906482666292494,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.744089178659802,
+     "R": 30,
+     "ratio": 1.226897322531862,
+     "ratio_lo": 0.8547333651141829,
+     "ratio_hi": 1.7481576101054603
+    },
+    "is_spsa+neyman": {
+     "trace_var": 53.82350976291205,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.996420200253473,
+     "R": 30,
+     "ratio": 0.6589181259882435,
+     "ratio_lo": 0.36628107689764294,
+     "ratio_hi": 1.2925834449494014
+    }
+   },
+   "ranking_vs_exact_norm": {
+    "residual_1circ": 0.702197802197802,
+    "spsa_2circ": 0.395054945054945,
+    "spsa_2circ_avg3": 0.6482600732600732
+   },
+   "expval_vs_exact": {
+    "eta_fit": 0.8330138087692038,
+    "corr": 0.9898641429975261,
+    "rmse_after_eta": 0.07549717531513127
+   },
+   "minutes": 9.702298172314961
+  },
+  {
+   "point": "step150",
+   "variance": {
+    "uniform": {
+     "trace_var": 16.90231684727051,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 1.0,
+     "R": 30
+    },
+    "is_residual": {
+     "trace_var": 11.84122873186482,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.942226918508859,
+     "R": 30,
+     "ratio": 1.4274124104862758,
+     "ratio_lo": 0.9564025817584225,
+     "ratio_hi": 2.030200468244935
+    },
+    "is_residual+neyman": {
+     "trace_var": 14.209897533840111,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 3.8521319071872346,
+     "R": 30,
+     "ratio": 1.189474928092799,
+     "ratio_lo": 0.7833936895774432,
+     "ratio_hi": 1.7132238305168899
+    },
+    "is_spsa+neyman": {
+     "trace_var": 13.304813027835856,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.97497985427257,
+     "R": 30,
+     "ratio": 1.2703911593427193,
+     "ratio_lo": 0.8164008082878601,
+     "ratio_hi": 2.013354319834603
+    }
+   },
+   "ranking_vs_exact_norm": {
+    "residual_1circ": 0.8565934065934065,
+    "spsa_2circ": 0.4494505494505494,
+    "spsa_2circ_avg3": 0.6243589743589744
+   },
+   "expval_vs_exact": {
+    "eta_fit": 0.9440274354916938,
+    "corr": 0.9752427071928079,
+    "rmse_after_eta": 0.027563553263750328
+   },
+   "minutes": 9.751388613382975
+  }
+ ],
+ "readout_start": {
+  "a": [
+   0.946,
+   0.96575,
+   0.96825,
+   0.96225,
+   0.95775
+  ],
+  "b": [
+   0.04999999999999999,
+   0.021750000000000047,
+   0.017250000000000043,
+   0.017250000000000043,
+   0.03125
+  ],
+  "p_read1_given0": [
+   0.0020000000000000018,
+   0.006249999999999978,
+   0.007249999999999979,
+   0.010249999999999981,
+   0.005500000000000005
+  ],
+  "p_read0_given1": [
+   0.05199999999999999,
+   0.028000000000000025,
+   0.024500000000000022,
+   0.027500000000000024,
+   0.036750000000000005
+  ]
+ },
+ "timing_sweep": {
+  "n_jobs": 8,
+  "total_wall_s": 127.15139668897609,
+  "total_shots": 259100,
+  "fit_overhead_per_job_s": 2.02261100997669,
+  "fit_time_per_shot_ms": 0.42829219841436705,
+  "mean_time_per_shot_ms_incl_overhead": 0.4907425576571829
+ },
+ "readout_end": {
+  "a": [
+   0.9425,
+   0.9595,
+   0.96875,
+   0.971,
+   0.9557500000000001
+  ],
+  "b": [
+   0.05449999999999999,
+   0.030000000000000027,
+   0.02124999999999999,
+   0.017000000000000015,
+   0.027749999999999997
+  ],
+  "p_read1_given0": [
+   0.0015000000000000013,
+   0.005249999999999977,
+   0.0050000000000000044,
+   0.006000000000000005,
+   0.00824999999999998
+  ],
+  "p_read0_given1": [
+   0.055999999999999994,
+   0.035250000000000004,
+   0.026249999999999996,
+   0.02300000000000002,
+   0.035999999999999976
+  ]
+ },
+ "timing_all_jobs": {
+  "n_jobs": 90,
+  "total_wall_s": 1297.9145800359256,
+  "total_shots": 2635100,
+  "fit_overhead_per_job_s": 1.8761919867761958,
+  "fit_time_per_shot_ms": 0.42846848363480244,
+  "mean_time_per_shot_ms_incl_overhead": 0.49254851050659393
+ },
+ "totals": {
+  "circuits": 5198,
+  "shots": 2619100,
+  "jobs": 90,
+  "wall_h": 0.3610706671079
+ }
+}
