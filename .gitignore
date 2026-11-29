@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+results/*.png
+results/log_*.txt
+results/feasibility_proof_draft.pdf
