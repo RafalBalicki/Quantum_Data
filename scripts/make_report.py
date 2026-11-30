@@ -37,9 +37,15 @@ DS_NAME = {"ts": "teacher-student", "digits": "digits 3 vs 8 (PCA)", "mnist": "M
 CFG_NAME = {"spark5": "5 qubits, star (Spark-like)", "lattice12": "12 qubits, 3x4 lattice (Euro-Q-Exa-like)",
             "star12": "12 qubits, star (VLQ-like)", "ring12": "12 qubits, RXX ring (AQT / Piast-Q-like)"}
 SPARK_VARIANTS = ("is_residual", "is_residual+neyman", "is_spsa+neyman")
-# Euro-Q-Exa plan from the proposal resource table (requested hours must not change here)
-REQUESTED_H, RESERVE = 10.5, 0.20
-PLAN_CIRCUITS, PLAN_SHOTS, PLAN_JOBS = 53000, 500, 850
+# QPU budget: the grant allows 10 h in total over all systems (each share includes a 20% reserve)
+QPU_TOTAL_H, RESERVE = 10.0, 0.20
+QPU_HOURS = {"Euro-Q-Exa": 6.0, "VLQ": 2.0, "Piast-Q": 2.0}
+assert abs(sum(QPU_HOURS.values()) - QPU_TOTAL_H) < 1e-9
+# Experiment A points (12 qubits, R = 60) per system; Euro-Q-Exa: 3 parameter points x 2 sizes
+QPU_POINTS = {"Euro-Q-Exa": (6, "lattice, 3 parameter points x 2 sizes"), "VLQ": (2, "star12"),
+              "Piast-Q": (1, "ring12")}
+# Euro-Q-Exa Experiment A plan (6 points, R = 60) from the proposal
+PLAN_CIRCUITS, PLAN_SHOTS, PLAN_JOBS, PLAN_R = 53000, 500, 850, 60
 TRAIN_STEPS = 100
 
 
@@ -357,7 +363,7 @@ def build(args):
                            f"{e['eta_fit']:.2f}", f"{e['corr']:.3f}"])
         pool = spark_pooled(sparks)
         K = pool["is_residual"]["K"]
-        sp.append([f"<b>Pooled, {K} points</b>", "", *[f"<b>{fmt_ratio(pool[k])}</b>" for k in SPARK_VARIANTS], "", "", ""])
+        sp.append(["<b>Pooled</b>", f"<b>{K} pts</b>", *[f"<b>{fmt_ratio(pool[k])}</b>" for k in SPARK_VARIANTS], "", "", ""])
         story += [table(sp, [2.45 * cm, 1.45 * cm, 2.6 * cm, 2.6 * cm, 2.6 * cm, 2.75 * cm, 1.0 * cm, 1.35 * cm], st)]
         pr = pool["is_residual"]
         story.append(Paragraph(
@@ -369,34 +375,45 @@ def build(args):
                                "has been executed end-to-end on IQM's fake Spark-topology backend.", st["b"]))
 
     story.append(Paragraph("5. Link to the requested resources", st["h"]))
+    budget = None
     if spark_t:
         ms, ov = spark_t["timing_sweep"]["fit_time_per_shot_ms"], spark_t["timing_sweep"]["fit_overhead_per_job_s"]
-        shots, jobs = PLAN_CIRCUITS * PLAN_SHOTS, PLAN_JOBS
-        base = REQUESTED_H / (1 + RESERVE)
-        plan_h = (shots * ms / 1e3 + jobs * ov) / 3600
-        r100_h = plan_h * 100 / 60
+        n_ref = QPU_POINTS["Euro-Q-Exa"][0]
+        pt_shots, pt_jobs = PLAN_CIRCUITS * PLAN_SHOTS / n_ref, PLAN_JOBS / n_ref   # one 12-qubit point, R = 60
+        pt_h = (pt_shots * ms / 1e3 + pt_jobs * ov) / 3600
         run_h = (TRAIN_STEPS * 2 * 16 * PLAN_SHOTS * ms / 1e3 + TRAIN_STEPS * ov) / 3600
-        max_ms = (base * 3600 - jobs * ov) / shots * 1e3
-        max_ov = (base * 3600 - shots * ms / 1e3) / jobs
+        rows, tot = [], {"req": 0.0, "base": 0.0, "pts": 0, "need": 0.0}
+        for sysname, req in QPU_HOURS.items():
+            k, what = QPU_POINTS[sysname]
+            base = req / (1 + RESERVE)
+            need = k * pt_h
+            max_ms = (base * 3600 - k * pt_jobs * ov) / (k * pt_shots) * 1e3
+            rows.append([sysname, f"{req:.1f}", f"{base:.2f}", f"{k} ({what})", f"{need:.1f}",
+                         f"{100 * need / base:.0f}%", f"{max_ms:.2f}"])
+            for key, v in (("req", req), ("base", base), ("pts", k), ("need", need)):
+                tot[key] += v
+        rows.append(["<b>Total</b>", f"<b>{tot['req']:.1f}</b>", f"<b>{tot['base']:.2f}</b>", f"<b>{tot['pts']}</b>",
+                     f"<b>{tot['need']:.1f}</b>", f"<b>{100 * tot['need'] / tot['base']:.0f}%</b>", ""])
+        ex_base = QPU_HOURS["Euro-Q-Exa"] / (1 + RESERVE)
+        ex_need = n_ref * pt_h
+        r_max = int(PLAN_R * ex_base / ex_need // 10 * 10)
+        budget = {"r_max": r_max, "points": tot["pts"]}
         story.append(Paragraph(
-            f"The QPU budget is circuit count x shots x time per shot + jobs x overhead per job. Euro-Q-Exa: "
-            f"{REQUESTED_H} h requested including a {100 * RESERVE:.0f}% reserve, i.e. {base:.2f} h for the plan "
-            f"(~{PLAN_CIRCUITS:,} circuits x {PLAN_SHOTS} shots, ~{PLAN_JOBS} jobs). With the rates measured on Spark "
-            f"({ms:.2f} ms/shot, {ov:.1f} s/job, {run_date(spark_t)}) the plan needs {plan_h:.1f} h, "
-            f"{100 * plan_h / base:.0f}% of the plan budget. It still fits if Euro-Q-Exa is up to {max_ms / ms:.1f}x "
-            f"slower per shot ({max_ms:.2f} ms/shot) or has up to {max_ov:.0f} s overhead per job. Rates on Euro-Q-Exa, "
-            f"and whether queue time counts as QPU time, are to be confirmed with LRZ.", st["b"]))
-        bt = [["Euro-Q-Exa budget item", "QPU hours", "Note"],
-              ["Requested (incl. reserve)", f"{REQUESTED_H:.1f}", "unchanged"],
-              ["Available for the plan", f"{base:.2f}", f"after the {100 * RESERVE:.0f}% reserve"],
-              ["Experiment A plan, R = 60, 6 points", f"{plan_h:.1f}", "at Spark rates"],
-              ["Same plan with R = 100 (upper bound)", f"{r100_h:.1f}",
-               "whole plan scaled by 100/60; higher power for small gains (below)"],
-              ["One training run on hardware", f"{run_h:.2f}",
-               f"{TRAIN_STEPS} steps, B = 16, {PLAN_SHOTS} shots; Experiment B at equal budget"],
-              ["Headroom after R = 100", f"{base - r100_h:.1f}",
-               f"about {int((base - r100_h) // run_h)} training runs, or margin for slower rates"]]
-        story += [Spacer(1, 2), table(bt, [5.6 * cm, 1.8 * cm, 9.8 * cm], st)]
+            f"The grant allows {QPU_TOTAL_H:.0f} h of QPU time in total. It is split as "
+            + ", ".join(f"{n} {h:.0f} h" for n, h in QPU_HOURS.items())
+            + f", each share including a {100 * RESERVE:.0f}% reserve. QPU time = circuits x shots x time per shot + "
+            f"jobs x overhead per job. One Experiment A point (12 qubits, R = {PLAN_R}, {PLAN_SHOTS} shots, "
+            f"~{PLAN_CIRCUITS / n_ref:,.0f} circuits, ~{pt_jobs:.0f} jobs) takes {pt_h:.2f} h at the rates measured on "
+            f"Spark ({ms:.2f} ms/shot, {ov:.1f} s/job, {run_date(spark_t)}).", st["b"]))
+        bt = [["System", "Hours", "Net of reserve", "Exp. A points (R = 60)", "At Spark rates", "Of budget",
+               "Fits if ms/shot &le;"]] + rows
+        story += [Spacer(1, 2), table(bt, [2.2 * cm, 1.3 * cm, 1.9 * cm, 5.0 * cm, 2.1 * cm, 1.7 * cm, 2.9 * cm], st)]
+        story.append(Paragraph(
+            f"Euro-Q-Exa headroom ({ex_base - ex_need:.1f} h): R up to {r_max} on all {n_ref} points, or about "
+            f"{int((ex_base - ex_need) // run_h)} training runs at equal shot budget ({TRAIN_STEPS} steps, B = 16, "
+            f"{run_h:.2f} h each). Trapped-ion shots on Piast-Q are typically slower than superconducting ones; above "
+            f"the limit in the table the Piast-Q point runs with fewer repetitions. Rates, and whether queue time "
+            f"counts, are to be confirmed with the hosting centres.", st["b"]))
     else:
         story.append(Paragraph("The Spark run measures time per shot and per job, which replaces the assumed "
                                "1 ms/shot and 5 s/job.", st["b"]))
@@ -409,8 +426,8 @@ def build(args):
             f"r (two-sided test of ratio = 1, &alpha; = 0.05, power 0.8) at one point and pooled over {plan['K']} points; "
             f"the {plan['name']} plan has {plan['K']} points (3 parameter points x 2 sizes) with R = {plan['R']}.",
             st["b"]))
-        pw = [["Noise estimate from", "pts", "se&middot;&radic;R", "R for 1.25x: 1 / 2 / 6 pts",
-               "R for 1.4x: 1 / 2 / 6 pts", f"power of plan (R = {plan['R']}, {plan['K']} pts, {plan['r']}x)"]]
+        pw = [["Noise estimate from", "pts", "se&middot;&radic;R", "R, 1.25x: 1/2/6 pts",
+               "R, 1.4x: 1/2/6 pts", f"power of plan ({plan['r']}x)"]]
         for name, e in power["sources"].items():
             rq = e["required_R"]["median"]
             pw.append([name, str(e["n_points"]), f"{e['se1']['median']:.2f} (max {e['se1']['max']:.2f})",
@@ -423,19 +440,22 @@ def build(args):
                 if n.startswith("IQM Spark") or n == "simulation lattice12"]
         pv = [["Power of the plan (6 points) if the true ratio is", "R"] + [f"{r:.2f}x" for r in rs]]
         for n, se1 in srcs:
-            for R in (plan["R"], 100):
+            for R in (plan["R"], budget["r_max"]) if budget else (plan["R"],):
                 pv.append([f"noise as {n}", str(R)] + [f"{achieved_power(se1, 1, r, R, plan['K']):.2f}" for r in rs])
         story += [Spacer(1, 3), table(pv, [6.2 * cm, 1.0 * cm] + [2.5 * cm] * len(rs), st)]
         hw = power["sources"].get("IQM Spark (hardware)")
         verdict = (f"With the noise level measured on Spark, R = {plan['R']} at {plan['K']} points detects "
                    f"{plan['r']}x with power {hw['plan_power']['median']:.2f}; a single point would need "
                    f"R = {hw['required_R']['median']['r=1.25']['K=1']}. Smaller gains, as measured on Spark at the end of "
-                   f"training, are detected less reliably at R = {plan['R']}; R = 100 fits in the budget and raises the "
-                   f"power for 1.15x to {achieved_power(hw['se1']['median'], 1, 1.15, 100, plan['K']):.2f}. " if hw else "")
+                   f"training, are detected less reliably at R = {plan['R']}; the Euro-Q-Exa headroom allows "
+                   f"R = {budget['r_max']}, which raises the power for 1.15x to "
+                   f"{achieved_power(hw['se1']['median'], 1, 1.15, budget['r_max'], plan['K']):.2f}. Pooling all "
+                   f"{budget['points']} hardware points of the three systems (R = {plan['R']}) gives power "
+                   f"{achieved_power(hw['se1']['median'], 1, 1.15, plan['R'], budget['points']):.2f} for 1.15x. "
+                   if hw and budget else "")
         story.append(Paragraph(
-            verdict + "The estimator noise on Euro-Q-Exa (12 qubits, B = 16, different gate and readout errors) can "
-            "differ from Spark, and pooling assumes a common ratio across points; the hardware run reports every point "
-            "separately as well.", st["b"]))
+            verdict + "Noise on the 12-qubit devices can differ from Spark; pooling assumes a common ratio, so every "
+            "point is also reported separately.", st["b"]))
 
     doc = SimpleDocTemplate(args.out, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.5 * cm, title="QSel feasibility proof",
