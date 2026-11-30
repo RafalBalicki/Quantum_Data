@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qsel"
-version = "0.1.2"
+version = "0.1.3"
 description = "Informative sample selection with shot allocation for variational quantum models"
 readme = "README.md"
 license = { text = "Apache-2.0" }
