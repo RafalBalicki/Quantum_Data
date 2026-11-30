@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the feasibility-proof PDF from results/sim_*.json and (if present) results/spark_iqm_*.json.
+"""Build the feasibility-proof PDF from results/sim_*.json, all results/spark_iqm_*.json runs and (if present)
+results/noise_sweep.json and results/power_analysis.json.
 
     python scripts/make_report.py --repo https://github.com/<org>/qsel --out feasibility_proof.pdf
 
@@ -28,19 +29,62 @@ from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Tabl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qsel import __version__  # noqa: E402
+from qsel.analysis import pooled_ratio  # noqa: E402
 
 INK, MUTED = "#1f2937", "#6b7280"
 C_UNI, C_RES, C_NEY, C_SPSA, C_OR = "#9ca3af", "#2563eb", "#7c3aed", "#d97706", "#059669"
 DS_NAME = {"ts": "teacher-student", "digits": "digits 3 vs 8 (PCA)", "mnist": "MNIST (PCA)", "fashion": "Fashion-MNIST (PCA)"}
 CFG_NAME = {"spark5": "5 qubits, star (Spark-like)", "lattice12": "12 qubits, 3x4 lattice (Euro-Q-Exa-like)",
-            "star12": "12 qubits, star (VLQ-like)", "ring12": "12 qubits, RXX ring (AQT-like)"}
+            "star12": "12 qubits, star (VLQ-like)", "ring12": "12 qubits, RXX ring (AQT / Piast-Q-like)"}
+SPARK_VARIANTS = ("is_residual", "is_residual+neyman", "is_spsa+neyman")
 
 
 def load(results):
     sims = [json.load(open(p)) for p in sorted(glob.glob(f"{results}/sim_*.json"))]
-    sparks = sorted(glob.glob(f"{results}/spark_iqm_*.json"))
-    spark = json.load(open(sparks[-1])) if sparks else None
-    return sims, spark
+    paths = sorted(p for p in glob.glob(f"{results}/spark_iqm_*.json") if p.endswith(".json") and "_jobs" not in p)
+    sparks = sorted((json.load(open(p)) for p in paths), key=lambda r: r["started_utc"])
+    # sessions that logged jobs but never wrote a summary (aborted runs)
+    done = {r["started_utc"] for r in sparks}
+    aborted = []
+    for jl in sorted(glob.glob(f"{results}/spark_iqm_*_jobs.jsonl")):
+        stamp = Path(jl).name[len("spark_iqm_"):-len("_jobs.jsonl")]
+        if stamp not in done:
+            aborted.append({"started_utc": stamp, "jobs": sum(1 for _ in open(jl))})
+    sparks_aborted = aborted
+    extra = {"aborted": sparks_aborted}
+    for name in ("noise_sweep", "power_analysis"):
+        f = Path(results) / f"{name}.json"
+        extra[name] = json.load(open(f)) if f.exists() else None
+    return sims, sparks, extra
+
+
+def run_date(run):
+    s = run["started_utc"]
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+
+
+def timing_run(sparks):
+    """Latest run that has a timing sweep (runs with --no-timing do not)."""
+    with_t = [r for r in sparks if "fit_time_per_shot_ms" in r.get("timing_sweep", {})]
+    return with_t[-1] if with_t else None
+
+
+def spark_pooled(sparks):
+    pts = [p["variance"] for r in sparks for p in r["points"]]
+    return {k: pooled_ratio([v[k]["ratio"] for v in pts], [v[k]["ratio_lo"] for v in pts],
+                            [v[k]["ratio_hi"] for v in pts]) for k in SPARK_VARIANTS} if pts else {}
+
+
+def end_point(sim):
+    return max(sim["expA"], key=lambda r: r["step"])
+
+
+DS_SHORT = {"ts": "teacher-student", "digits": "digits", "mnist": "MNIST", "fashion": "Fashion-MNIST"}
+
+
+def short_label(sim):
+    preset, ds = sim["config"].split(":")
+    return f"{preset}, {DS_SHORT.get(ds, ds)}"
 
 
 def label(sim):
@@ -49,7 +93,7 @@ def label(sim):
 
 
 def fig_variance(sims, path):
-    rows = [(s, r) for s in sims for r in s["expA"]]
+    rows = [(s, end_point(s)) for s in sims]
     fig, ax = plt.subplots(figsize=(7.2, 2.9), dpi=200)
     keys = [("is_residual", "IS, residual score", C_RES), ("is_residual+neyman", "IS + shot allocation", C_NEY),
             ("is_spsa+neyman", "IS, 1-draw SPSA score", C_SPSA), ("oracle+neyman", "IS, exact norms (oracle)", C_OR)]
@@ -66,7 +110,7 @@ def fig_variance(sims, path):
     ticks = []
     for s, r in rows:
         preset, ds = s["config"].split(":")
-        ticks.append(f"{preset}\n{ds}, step {r['step']}")
+        ticks.append(f"{preset}\n{ds}")
     ax.set_xticks(x, ticks, fontsize=6)
     ax.set_ylabel("variance ratio uniform / method\n(= shot-saving factor)", fontsize=7)
     ax.tick_params(axis="y", labelsize=7)
@@ -131,7 +175,9 @@ def fmt_ratio(d):
 
 
 def build(args):
-    sims, spark = load(args.results)
+    sims, sparks, extra = load(args.results)
+    spark_t = timing_run(sparks)
+    noise, power, aborted = extra["noise_sweep"], extra["power_analysis"], extra["aborted"]
     if not sims:
         sys.exit("no results/sim_*.json found: run scripts/sim_feasibility.py first")
     st = styles()
@@ -141,6 +187,8 @@ def build(args):
     if has_b:
         fig_training(sims, tmp / "fig_training.png")
 
+    etas = [s["noise"]["eta_gate"] for s in sims]
+    ros = [e for s in sims for e in s["noise"]["readout"]]
     allA = [r for s in sims for r in s["expA"]]
     res_ratios = [r["variance"]["is_residual"]["ratio"] for r in allA]
     ney = [r["variance"]["neyman_only"]["ratio"] for r in allA]
@@ -170,15 +218,21 @@ def build(args):
             "a batched state-vector simulator with adjoint gradients, a shot-level noise model, the estimators and samplers, "
             "and one executor interface for simulators and any Qiskit backend: the circuit is transpiled once, parameters are "
             "bound per job, rows are grouped by shot count, the compared variants are shuffled into the same jobs, and every "
-            "job is timed. 12 unit tests check the simulator against Qiskit Statevector, the adjoint gradients against the "
-            "parameter-shift rule, the unbiasedness of the finite-shot loss estimator, and the Qiskit executor against Aer. "
+            "job is timed. 18 unit tests check the simulator against Qiskit Statevector, the adjoint gradients against the "
+            "parameter-shift rule, the unbiasedness of the finite-shot loss estimator, the Qiskit executor against Aer, "
+            "and the statistics used below (pooled ratio, power, 1/sqrt(R) scaling of the interval). "
             "The full hardware pipeline was run end-to-end on IQM's noisy 5-qubit star emulator (IQMFakeAdonis, the Spark "
             "topology): transpiled circuit 8 CZ, depth 18.", st["b"]),
         Paragraph("3. Emulator benchmark (shot-based simulation with device-like noise)", st["h"]),
         Paragraph(
-            f"Experiment A at the start, middle and end of an exact training run; noise: global depolarising contraction "
-            f"0.85 and 2&ndash;6% readout error. Each variant gets the same shots per gradient estimate (2&middot;B&middot;500); "
-            f"{sims[0]['R']} repetitions per variant, 95% bootstrap intervals. Ratio &gt; 1 means fewer shots for the same variance.",
+            f"Experiment A at the start, middle and end of an exact training run on {len(sims)} configurations "
+            f"(three topologies: star, lattice, RXX ring); device-like noise: global depolarising contraction "
+            f"{min(etas):.2f}&ndash;{max(etas):.2f} and {100 * min(ros):.0f}&ndash;{100 * max(ros):.0f}% readout error. "
+            f"Each variant gets the same shots per gradient estimate (2&middot;B&middot;500); "
+            f"{sims[0]['R']} repetitions per variant, 95% bootstrap intervals. Ratio &gt; 1 means fewer shots for the same "
+            f"variance. The figure shows the end-of-training point of every configuration; all points are in the table. "
+            f"spark5 = 5-qubit star (Spark), lattice12 = 3x4 lattice (Euro-Q-Exa), star12 = 12-qubit star (VLQ), "
+            f"ring12 = 12-qubit RXX ring (AQT / Piast-Q); MNIST and digits: classes 3 vs 8 after PCA.",
             st["b"]),
         Spacer(1, 3),
         Image(str(tmp / "fig_variance.png"), width=17 * cm, height=17 * cm * 2.9 / 7.2),
@@ -189,19 +243,69 @@ def build(args):
     for s in sims:
         for r in s["expA"]:
             v = r["variance"]
-            rows.append([label(s), f"step {r['step']}", f"{r['test_acc']:.2f}", f"{r['grad_norm_cv']:.2f}",
+            rows.append([short_label(s), f"step {r['step']}", f"{r['test_acc']:.2f}", f"{r['grad_norm_cv']:.2f}",
                          fmt_ratio(v["is_residual"]), fmt_ratio(v["is_residual+neyman"]), fmt_ratio(v["neyman_only"]),
                          f"{r['ranking']['residual_1circ']:.2f} / {r['ranking']['spsa_2circ']:.2f}"])
-    story += [Spacer(1, 3), table(rows, [3.7 * cm, 1.5 * cm, 1.1 * cm, 1.2 * cm, 2.45 * cm, 2.45 * cm, 2.45 * cm, 2.1 * cm], st)]
+    story += [Spacer(1, 3), table(rows, [3.2 * cm, 1.65 * cm, 1.05 * cm, 1.15 * cm, 2.55 * cm, 2.55 * cm, 2.55 * cm, 2.25 * cm], st)]
 
-    story += [Paragraph("Findings", st["h"]), Paragraph(
+    if noise:
+        etas_n = [r["eta_gate"] for r in noise["configs"][0]["rows"]]
+        nt = [["Setting (end of training)"] + [f"&eta; = {e:.2f}: ratio [95% CI] / Spearman" for e in etas_n]]
+        for c in noise["configs"]:
+            preset, ds = c["config"].split(":")
+            nt.append([f"{CFG_NAME.get(preset, preset)}, {DS_NAME.get(ds, ds)}"]
+                      + [f"{r['ratio']:.2f} [{r['ratio_lo']:.2f}, {r['ratio_hi']:.2f}] / {r['spearman_residual']:.2f}"
+                         for r in c["rows"]])
+        w0 = 4.6 * cm
+        story += [Paragraph("Sensitivity to gate noise", st["h"]), Paragraph(
+            f"IS with the residual score against uniform sampling at the end-of-training point, R = {noise['R']}, "
+            f"global depolarising contraction &eta; varied, readout errors as above; Spearman = rank "
+            f"correlation of the residual score with the exact per-sample gradient norm at the same noise.", st["b"]),
+            Spacer(1, 2), table(nt, [w0] + [(17.2 * cm - w0) / len(etas_n)] * len(etas_n), st)]
+
+    # ---- findings, computed from the results
+    def rng_(xs):
+        return f"{min(xs):.2f}&ndash;{max(xs):.2f}"
+
+    res_lo = [r["variance"]["is_residual"]["ratio_lo"] for r in allA]
+    orc = [r["variance"]["oracle+neyman"]["ratio"] for r in allA if "oracle+neyman" in r["variance"]]
+    both = [r["variance"]["is_residual+neyman"]["ratio"] / r["variance"]["is_residual"]["ratio"] for r in allA]
+    spsa_is = [r["variance"]["is_spsa+neyman"]["ratio"] for r in allA]
+    first = [s["expA"][0]["variance"]["is_residual"]["ratio"] for s in sims]
+    last = [end_point(s)["variance"]["is_residual"]["ratio"] for s in sims]
+    by_preset = {}
+    for s in sims:
+        by_preset.setdefault(s["config"].split(":")[0], []).extend(r["variance"]["is_residual"]["ratio"] for r in s["expA"])
+    arch = "; ".join(f"{k} {rng_(v)}x" for k, v in sorted(by_preset.items()))
+    mn = [r["variance"]["is_residual"]["ratio"] for s in sims if s["config"].endswith(":mnist") for r in s["expA"]]
+    f = [
         f"(i) Importance sampling with the 1-circuit residual score reduces the gradient variance per shot by "
-        f"{min(res_ratios):.2f}&ndash;{max(res_ratios):.2f}x, close to the oracle that knows the exact gradient norms. "
-        f"(ii) The cheap residual score ranks samples like the exact gradient norm (Spearman {min(rho_res):.2f}&ndash;{max(rho_res):.2f}); "
-        f"a single 2-circuit SPSA draw is much noisier ({min(rho_sp):.2f}&ndash;{max(rho_sp):.2f}) and does not pay off. "
-        f"(iii) Shot allocation alone gives {min(ney):.2f}&ndash;{max(ney):.2f}x: with per-sample SPSA most of the variance comes "
-        f"from the random direction, not from shot noise. (iv) The gain grows with the spread of per-sample gradient norms (CV); "
-        f"it is a property of the data and training stage, which the hardware runs will measure across architectures.", st["b"])]
+        f"{rng_(res_ratios)}x over {len(allA)} points of {len(sims)} configurations; the 95% interval lies above 1 at "
+        f"{sum(x > 1 for x in res_lo)} of {len(allA)} points. It is close to the oracle that knows the exact gradient "
+        f"norms ({rng_(orc)}x). The proposal target of 1.5x is reached at {sum(x >= 1.5 for x in res_ratios)} of "
+        f"{len(allA)} points" + (", all at the start of training." if all(r["step"] == 0 for r in allA
+                                     if r["variance"]["is_residual"]["ratio"] >= 1.5) else "."),
+        f"(ii) The gain is largest at the start of training ({rng_(first)}x) and smaller at the end ({rng_(last)}x); it "
+        f"follows the spread of per-sample gradient norms (CV), a property of the data and training stage.",
+        f"(iii) All three topologies show the gain: {arch}." + (f" On MNIST (3 vs 8, PCA) it is {rng_(mn)}x." if mn else ""),
+        f"(iv) The residual score ranks samples like the exact gradient norm (Spearman {rng_(rho_res)}); a single "
+        f"2-circuit SPSA draw is much noisier ({rng_(rho_sp)}) and IS with it gives {rng_(spsa_is)}x, i.e. it does not "
+        f"pay off. Shot allocation alone gives {rng_(ney)}x, and on top of IS it changes the ratio by a factor "
+        f"{rng_(both)}: with per-sample SPSA most of the variance comes from the random direction, not from shot noise.",
+    ]
+    if noise:
+        nr = [(c["config"].split(":")[0], c["rows"]) for c in noise["configs"]]
+        f.append("(v) Stronger gate noise reduces the gain only moderately: " + "; ".join(
+            f"{k} {rows[0]['ratio']:.2f}x at &eta; = {rows[0]['eta_gate']:.2f} vs "
+            f"{rows[-1]['ratio']:.2f}x at {rows[-1]['eta_gate']:.2f}" for k, rows in nr)
+            + f"; the score ranking stays at Spearman {rng_([r['spearman_residual'] for _, rows in nr for r in rows])}.")
+    if power:
+        pl = power["plan"]
+        hw = power["sources"].get("IQM Spark (hardware)") or next(iter(power["sources"].values()))
+        f.append(f"(vi) Statistical power (section 5): with the noise measured on Spark, R = {pl['R']} at {pl['K']} points "
+                 f"detects {pl['r']}x with power {hw['plan_power']['median']:.2f}; a single point would need "
+                 f"R = {hw['required_R']['median']['r=1.25']['K=1']}.")
+    story += [Paragraph("Findings", st["h"]), Paragraph(" ".join(f), st["b"])]
 
     if has_b:
         story += [Paragraph("Experiment B: training at equal total shot budget", st["h"]),
@@ -222,38 +326,80 @@ def build(args):
                             "at equal budget; this is the question the hardware runs (more qubits, larger pool, real noise) "
                             "are designed to answer, with negative results reported as well.", st["small"])]
 
-    story.append(Paragraph("4. IQM Spark prototype run (5 qubits, star topology)", st["h"]))
-    if spark:
-        ts = spark.get("timing_sweep", {})
+    story.append(Paragraph("4. IQM Spark prototype runs (5 qubits, star topology)", st["h"]))
+    if sparks:
+        sessions = "; ".join(
+            f"{run_date(r)}: R = {r['settings']['R']}, {r['totals']['circuits']} circuits, "
+            f"{r['totals']['shots'] / 1e6:.2f} M shots, {r['totals']['jobs']} jobs, {r['totals']['wall_h']:.2f} h"
+            for r in sparks)
+        timing = (f" Measured time per shot {spark_t['timing_sweep']['fit_time_per_shot_ms']:.2f} ms and overhead per job "
+                  f"{spark_t['timing_sweep']['fit_overhead_per_job_s']:.1f} s (linear fit over the timing sweep of "
+                  f"{run_date(spark_t)})." if spark_t else "")
         story.append(Paragraph(
-            f"Backend {spark['backend_name']}, transpiled circuit {spark['transpile']['ops']}, depth {spark['transpile']['depth']}. "
-            f"Session: {spark['totals']['circuits']} circuits, {spark['totals']['shots'] / 1e6:.2f} M shots, "
-            f"{spark['totals']['jobs']} jobs, {spark['totals']['wall_h']:.2f} h wall time. Measured time per shot "
-            f"{ts.get('fit_time_per_shot_ms', float('nan')):.2f} ms and overhead per job "
-            f"{ts.get('fit_overhead_per_job_s', float('nan')):.1f} s (linear fit over the timing sweep).", st["b"]))
-        sp = [["Point", "IS residual", "IS + shot alloc.", "IS, SPSA score", "Spearman residual / SPSA / SPSA avg3",
-               "&eta; fit", "corr. with exact"]]
-        for p in spark["points"]:
-            v, rk, e = p["variance"], p["ranking_vs_exact_norm"], p["expval_vs_exact"]
-            sp.append([p["point"], fmt_ratio(v["is_residual"]), fmt_ratio(v["is_residual+neyman"]),
-                       fmt_ratio(v["is_spsa+neyman"]),
-                       f"{rk['residual_1circ']:.2f} / {rk['spsa_2circ']:.2f} / {rk['spsa_2circ_avg3']:.2f}",
-                       f"{e['eta_fit']:.2f}", f"{e['corr']:.3f}"])
-        story += [table(sp, [1.6 * cm, 2.6 * cm, 2.6 * cm, 2.6 * cm, 3.6 * cm, 1.2 * cm, 1.8 * cm], st)]
+            f"Backend {sparks[-1]['backend_name']}, transpiled circuit {sparks[-1]['transpile']['ops']}, depth "
+            f"{sparks[-1]['transpile']['depth']}, fixed layout (logical star centre on QB3). Sessions: {sessions}.{timing}"
+            + (f" {len(aborted)} further session(s) ({', '.join(run_date(a) for a in aborted)}; "
+               f"{sum(a['jobs'] for a in aborted)} job(s) logged in total) were aborted when the VPN connection to the "
+               f"device was lost; they produced no Experiment A results and are not used." if aborted else ""),
+            st["b"]))
+        sp = [["Run (R)", "Point", "IS residual", "IS + shot alloc.", "IS, SPSA score",
+               "Spearman res. / SPSA / avg3", "&eta; fit", "corr. exact"]]
+        for run in sparks:
+            for p in run["points"]:
+                v, rk, e = p["variance"], p["ranking_vs_exact_norm"], p["expval_vs_exact"]
+                sp.append([f"{run_date(run)} ({run['settings']['R']})", p["point"], fmt_ratio(v["is_residual"]),
+                           fmt_ratio(v["is_residual+neyman"]), fmt_ratio(v["is_spsa+neyman"]),
+                           f"{rk['residual_1circ']:.2f} / {rk['spsa_2circ']:.2f} / {rk['spsa_2circ_avg3']:.2f}",
+                           f"{e['eta_fit']:.2f}", f"{e['corr']:.3f}"])
+        pool = spark_pooled(sparks)
+        K = pool["is_residual"]["K"]
+        sp.append([f"<b>Pooled, {K} points</b>", "", *[f"<b>{fmt_ratio(pool[k])}</b>" for k in SPARK_VARIANTS], "", "", ""])
+        story += [table(sp, [2.45 * cm, 1.45 * cm, 2.6 * cm, 2.6 * cm, 2.6 * cm, 2.75 * cm, 1.0 * cm, 1.35 * cm], st)]
+        pr = pool["is_residual"]
+        story.append(Paragraph(
+            f"Pooled = inverse-variance weighting of log(ratio) over all points of all runs (standard errors from the "
+            f"bootstrap intervals; assumes one common ratio across points). IS with the residual score: "
+            f"{fmt_ratio(pr)}, two-sided p = {pr['p_two_sided']:.3f} for ratio = 1.", st["b"]))
     else:
         story.append(Paragraph("Not run yet. scripts/run_spark.py runs this section on the device; the same pipeline "
                                "has been executed end-to-end on IQM's fake Spark-topology backend.", st["b"]))
 
     story += [Paragraph("5. Link to the requested resources", st["h"]), Paragraph(
         "The QPU budget is derived from circuit counts x shots + job overhead per system (proposal, resource table). "
-        + (f"With the rates measured on Spark ({spark['timing_sweep']['fit_time_per_shot_ms']:.2f} ms/shot, "
-           f"{spark['timing_sweep']['fit_overhead_per_job_s']:.1f} s/job), the Euro-Q-Exa plan "
+        + (f"With the rates measured on Spark ({spark_t['timing_sweep']['fit_time_per_shot_ms']:.2f} ms/shot, "
+           f"{spark_t['timing_sweep']['fit_overhead_per_job_s']:.1f} s/job), the Euro-Q-Exa plan "
            f"(~53,000 circuits x 500 shots, ~850 jobs) corresponds to "
-           f"{(53000 * 500 * spark['timing_sweep']['fit_time_per_shot_ms'] / 1e3 + 850 * spark['timing_sweep']['fit_overhead_per_job_s']) / 3600:.1f} h "
+           f"{(53000 * 500 * spark_t['timing_sweep']['fit_time_per_shot_ms'] / 1e3 + 850 * spark_t['timing_sweep']['fit_overhead_per_job_s']) / 3600:.1f} h "
            f"before the 20% reserve (requested: 10.5 h incl. reserve; rates on Euro-Q-Exa to be confirmed with LRZ)."
-           if spark and "fit_time_per_shot_ms" in spark.get("timing_sweep", {}) else
+           if spark_t else
            "The Spark run measures time per shot and per job, which replaces the assumed 1 ms/shot and 5 s/job."),
         st["b"])]
+    if power:
+        plan = power["plan"]
+        story.append(Paragraph(
+            f"<b>Statistical power.</b> Is the planned number of repetitions enough? The standard error of log(ratio) "
+            f"for IS with the residual score is read off every measured interval and scaled as 1/sqrt(R) "
+            f"(checked by a unit test). The table gives the repetitions per variant and point needed to detect a ratio "
+            f"r (two-sided test of ratio = 1, &alpha; = 0.05, power 0.8) at one point and pooled over {plan['K']} points; "
+            f"the {plan['name']} plan has {plan['K']} points (3 parameter points x 2 sizes) with R = {plan['R']}.",
+            st["b"]))
+        pw = [["Noise estimate from", "pts", "se&middot;&radic;R", "R for 1.25x: 1 / 2 / 6 pts",
+               "R for 1.4x: 1 / 2 / 6 pts", f"power of plan (R = {plan['R']}, {plan['K']} pts, {plan['r']}x)"]]
+        for name, e in power["sources"].items():
+            rq = e["required_R"]["median"]
+            pw.append([name, str(e["n_points"]), f"{e['se1']['median']:.2f} (max {e['se1']['max']:.2f})",
+                       " / ".join(str(rq["r=1.25"][f"K={k}"]) for k in (1, 2, 6)),
+                       " / ".join(str(rq["r=1.4"][f"K={k}"]) for k in (1, 2, 6)),
+                       f"{e['plan_power']['median']:.2f} (worst point {e['plan_power']['max']:.2f})"])
+        story += [Spacer(1, 2), table(pw, [3.3 * cm, 0.9 * cm, 2.5 * cm, 2.9 * cm, 2.9 * cm, 4.6 * cm], st)]
+        hw = power["sources"].get("IQM Spark (hardware)")
+        verdict = (f"With the noise level measured on Spark, R = {plan['R']} at {plan['K']} points detects "
+                   f"{plan['r']}x with power {hw['plan_power']['median']:.2f}; a single point would need "
+                   f"R = {hw['required_R']['median']['r=1.25']['K=1']}. " if hw else "")
+        story.append(Paragraph(
+            verdict + "The estimator noise on Euro-Q-Exa (12 qubits, B = 16, different gate and readout errors) can "
+            "differ from Spark, and pooling assumes a common ratio across points; the hardware run reports every point "
+            "separately as well.", st["b"]))
 
     doc = SimpleDocTemplate(args.out, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.5 * cm, title="QSel feasibility proof",
