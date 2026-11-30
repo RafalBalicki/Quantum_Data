@@ -1,0 +1,234 @@
+{
+ "qsel_version": "0.1.2",
+ "backend": "iqm",
+ "backend_name": "ODRA5 IQM Spark",
+ "started_utc": "20261130T135934Z",
+ "spec": {
+  "name": "star5",
+  "n_qubits": 5,
+  "n_layers": 2,
+  "n_params": 20,
+  "entangler": "cz",
+  "obs": "mean_z",
+  "output_scale": 6.0,
+  "obs_qubit": 2,
+  "two_qubit_gates": 8,
+  "layer_edges": [
+   [
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     2,
+     4
+    ]
+   ],
+   [
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     2,
+     4
+    ]
+   ]
+  ]
+ },
+ "transpile": {
+  "ops": {
+   "r": 45,
+   "cz": 8,
+   "measure": 5
+  },
+  "depth": 18,
+  "layout": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "measured_physical_qubits": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "backend": "ODRA5 IQM Spark"
+ },
+ "settings": {
+  "backend": "iqm",
+  "url": null,
+  "quantum_computer": null,
+  "theta": "results/theta_spark5_ts.npz",
+  "points": [
+   "step150"
+  ],
+  "layout": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "R": 60,
+  "B": 8,
+  "S0": 500,
+  "c": 0.2,
+  "alpha": 0.2,
+  "cal_shots": 4000,
+  "max_circuits_per_job": 200,
+  "assumed_ms_per_shot": 1.0,
+  "assumed_s_per_job": 5.0,
+  "no_timing": true,
+  "dry_run": false,
+  "yes": true,
+  "seed": 0,
+  "out": "results",
+  "N": 64
+ },
+ "points": [
+  {
+   "point": "step150",
+   "variance": {
+    "uniform": {
+     "trace_var": 16.224238800592293,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 1.0,
+     "R": 60
+    },
+    "is_residual": {
+     "trace_var": 13.876395068492686,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.853449298027105,
+     "R": 60,
+     "ratio": 1.1691969506857403,
+     "ratio_lo": 0.8926809096173134,
+     "ratio_hi": 1.5068012494985654
+    },
+    "is_residual+neyman": {
+     "trace_var": 15.13737519218298,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.853449298027105,
+     "R": 60,
+     "ratio": 1.0718000045985896,
+     "ratio_lo": 0.8220253134589715,
+     "ratio_hi": 1.4067303962177866
+    },
+    "is_spsa+neyman": {
+     "trace_var": 16.950595878525043,
+     "mean_shots_per_estimate": 8000.0,
+     "max_weight": 4.994661238622763,
+     "R": 60,
+     "ratio": 0.9571485814930564,
+     "ratio_lo": 0.6934750785490733,
+     "ratio_hi": 1.3390502585921975
+    }
+   },
+   "ranking_vs_exact_norm": {
+    "residual_1circ": 0.7559981684981684,
+    "spsa_2circ": 0.5517399267399267,
+    "spsa_2circ_avg3": 0.5685897435897436
+   },
+   "expval_vs_exact": {
+    "eta_fit": 0.855793593540227,
+    "corr": 0.971581378092737,
+    "rmse_after_eta": 0.03170816436858641
+   },
+   "minutes": 16.84360643227895
+  }
+ ],
+ "readout_start": {
+  "a": [
+   0.9415,
+   0.93525,
+   0.9655,
+   0.96475,
+   0.9572499999999999
+  ],
+  "b": [
+   0.050000000000000044,
+   0.05325000000000002,
+   0.020500000000000018,
+   0.026249999999999996,
+   0.037750000000000006
+  ],
+  "p_read1_given0": [
+   0.004249999999999976,
+   0.005749999999999977,
+   0.007000000000000006,
+   0.004500000000000004,
+   0.0025000000000000022
+  ],
+  "p_read0_given1": [
+   0.05425000000000002,
+   0.059,
+   0.027500000000000024,
+   0.03075,
+   0.04025000000000001
+  ]
+ },
+ "readout_end": {
+  "a": [
+   0.93975,
+   0.92675,
+   0.9744999999999999,
+   0.96675,
+   0.95025
+  ],
+  "b": [
+   0.05125000000000002,
+   0.05924999999999997,
+   0.017500000000000016,
+   0.025249999999999995,
+   0.04525000000000001
+  ],
+  "p_read1_given0": [
+   0.004500000000000004,
+   0.007000000000000006,
+   0.0040000000000000036,
+   0.0040000000000000036,
+   0.0022499999999999742
+  ],
+  "p_read0_given1": [
+   0.05575000000000002,
+   0.06624999999999998,
+   0.02150000000000002,
+   0.029249999999999998,
+   0.04749999999999999
+  ]
+ },
+ "timing_all_jobs": {
+  "n_jobs": 51,
+  "total_wall_s": 1067.022829450143,
+  "total_shots": 2160000,
+  "fit_overhead_per_job_s": 3.491533355093848,
+  "fit_time_per_shot_ms": 0.4115530686760912,
+  "mean_time_per_shot_ms_incl_overhead": 0.4939920506713626
+ },
+ "totals": {
+  "circuits": 4288,
+  "shots": 2144000,
+  "jobs": 51,
+  "wall_h": 0.2969228210714128
+ }
+}
