@@ -56,7 +56,8 @@ def image_binary(n_features: int, n_train: int = 256, n_test: int = 64, seed: in
         try:
             from sklearn.datasets import fetch_openml
             name = "Fashion-MNIST" if source == "fashion" else "mnist_784"
-            d = fetch_openml(name, version=1, as_frame=False, parser="auto")
+            # liac-arff: the pandas ARFF parser of scikit-learn 1.9 fails with pandas 3 on MNIST
+            d = fetch_openml(name, version=1, as_frame=False, parser="liac-arff")
             X, y = d.data.astype(float), d.target.astype(int)
             used = "fashion" if source == "fashion" else "mnist"
         except Exception:
